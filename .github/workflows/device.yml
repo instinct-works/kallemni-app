@@ -1,8 +1,8 @@
 name: Device smoke
 
-# The only job here that touches a real Android runtime: the WebView, the foreground service,
-# the notification, the mic permission path. Kept out of CI so a flaky emulator can never make
-# a good build look broken; run it by hand or nightly.
+# The only job that touches a real Android runtime: the WebView, the foreground service,
+# the notification, the microphone permission path, the exit path.
+# Booted directly from the SDK rather than through an action, so a failure gives a real reason.
 on:
   workflow_dispatch:
   schedule:
@@ -15,25 +15,40 @@ jobs:
   emulator:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    env:
+      ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - name: Android SDK packages
+
+      - name: Can this runner virtualise at all
         run: |
-          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          [ -x "$SDKM" ] || SDKM="$(command -v sdkmanager || true)"
-          if [ -z "$SDKM" ]; then echo "::error::no sdkmanager on this runner"; exit 1; fi
+          set -euo pipefail
+          if [ ! -e /dev/kvm ]; then
+            echo "::error::this runner has no /dev/kvm, so an x86 emulator cannot boot here. Android runtime coverage needs a physical device or a runner with KVM."
+            exit 1
+          fi
+          ls -l /dev/kvm
+          grep -m1 -oE 'vmx|svm' /proc/cpuinfo || true
+
+      - name: Android SDK pieces
+        run: |
+          set -euo pipefail
+          SDKM="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
           yes | "$SDKM" --licenses > /dev/null 2>&1 || true
-          "$SDKM" "platforms;android-34" "build-tools;34.0.0" > /dev/null
+          "$SDKM" "platforms;android-34" "build-tools;34.0.0" "platform-tools" \
+                  "emulator" "system-images;android-30;default;x86_64" > /dev/null
+
       - name: Signing key from secrets
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
         run: |
           if [ -z "$KEYSTORE_B64" ]; then echo "::error::KEYSTORE_B64 is not set"; exit 1; fi
           printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/signing.jks"
+
       - name: Build the public APK
         env:
           KEYSTORE: ${{ runner.temp }}/signing.jks
@@ -42,77 +57,92 @@ jobs:
         run: |
           mkdir -p out
           kallemni/build_apk.sh public '' "$GITHUB_WORKSPACE/out/kallemni-public.apk" 0.6 60
-      - name: Can this runner run an emulator at all
+
+      - name: Boot the emulator
         run: |
-          ls -l /dev/kvm || echo "::warning::no /dev/kvm; the emulator will fall back to software"
-          grep -c -E 'vmx|svm' /proc/cpuinfo || true
-      - name: Emulator
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 30
-          target: default
-          arch: x86_64
-          emulator-boot-timeout: 900
-          disable-animations: true
-          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-          script: |
-            set -e
-            PKG=com.kallemni.app
-            adb install -r out/kallemni-public.apk
-            adb shell pm list packages | grep $PKG
+          set -euo pipefail
+          ADB="$ANDROID_SDK_ROOT/platform-tools/adb"
+          echo no | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/avdmanager" create avd \
+            -n ci -k "system-images;android-30;default;x86_64" -d pixel_2 --force
+          "$ANDROID_SDK_ROOT/emulator/emulator" -avd ci -no-window -no-audio -no-boot-anim \
+            -gpu swiftshader_indirect -no-snapshot -accel on > /tmp/emulator.log 2>&1 &
+          "$ADB" start-server
+          for i in $(seq 1 60); do
+            booted=$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)
+            if [ "$booted" = "1" ]; then echo "booted after $((i*5))s"; break; fi
+            sleep 5
+          done
+          if [ "${booted:-}" != "1" ]; then
+            echo "--- emulator log (last 60 lines):"
+            tail -60 /tmp/emulator.log
+            echo "::error::the emulator did not finish booting in 5 minutes on this runner"
+            exit 1
+          fi
+          "$ADB" shell input keyevent 82 || true
 
-            echo "=== 1. cold start, and does it stay up"
-            adb shell am start -W -n $PKG/.MainActivity
-            sleep 20
-            adb shell pidof $PKG || { echo "::error::the app process is not running after launch"; exit 1; }
-            adb exec-out screencap -p > screen-1-launch.png
+      - name: Exercise the app
+        run: |
+          set -euo pipefail
+          ADB="$ANDROID_SDK_ROOT/platform-tools/adb"
+          PKG=com.kallemni.app
 
-            echo "=== 2. the relay service is alive and foreground"
-            adb shell dumpsys activity services $PKG | grep -iE "PttService|isForeground" | head -10
-            adb shell dumpsys activity services $PKG | grep -qi "PttService" || { echo "::error::PttService is not running"; exit 1; }
+          echo "=== 1. install and cold start"
+          "$ADB" install -r out/kallemni-public.apk
+          "$ADB" shell am start -W -n $PKG/.MainActivity
+          sleep 20
+          "$ADB" shell pidof $PKG || { echo "::error::the app process is not running after launch"; exit 1; }
+          "$ADB" exec-out screencap -p > screen-1-launch.png
 
-            echo "=== 3. the notification exists"
-            adb shell dumpsys notification --noredact | grep -iE "kallemni|كلمني" | head -10
-            adb shell dumpsys notification --noredact | grep -qi "kallemni" || echo "::warning::no kallemni notification found in dumpsys"
+          echo "=== 2. relay service alive and foreground"
+          "$ADB" shell dumpsys activity services $PKG | grep -iE "PttService|isForeground" | head -10
+          "$ADB" shell dumpsys activity services $PKG | grep -qi "PttService" \
+            || { echo "::error::PttService is not running"; exit 1; }
 
-            echo "=== 4. microphone permission: denied first, then granted"
-            adb shell pm revoke $PKG android.permission.RECORD_AUDIO || true
-            adb shell am force-stop $PKG
-            adb shell am start -W -n $PKG/.MainActivity > /dev/null
-            sleep 12
-            adb shell pidof $PKG || { echo "::error::the app died when the mic permission was denied"; exit 1; }
-            adb exec-out screencap -p > screen-2-mic-denied.png
-            adb shell pm grant $PKG android.permission.RECORD_AUDIO
-            adb shell am force-stop $PKG
-            adb shell am start -W -n $PKG/.MainActivity > /dev/null
-            sleep 15
-            adb exec-out screencap -p > screen-3-mic-granted.png
+          echo "=== 3. notification posted"
+          "$ADB" shell dumpsys notification --noredact | grep -iE "kallemni|كلمني" | head -10
+          "$ADB" shell dumpsys notification --noredact | grep -qi "kallemni" \
+            || echo "::warning::no kallemni notification in dumpsys"
 
-            echo "=== 5. audio: tap and hold the talk button, then look at what the device did"
-            adb shell input swipe 540 1400 540 1400 1500
-            sleep 2
-            adb exec-out screencap -p > screen-4-after-press.png
-            adb shell dumpsys audio | grep -iE "focus|active" | head -12
-            adb shell dumpsys media_session | grep -iE "kallemni|state=" | head -5
+          echo "=== 4. microphone denied, then granted"
+          "$ADB" shell pm revoke $PKG android.permission.RECORD_AUDIO || true
+          "$ADB" shell am force-stop $PKG
+          "$ADB" shell am start -W -n $PKG/.MainActivity > /dev/null
+          sleep 12
+          "$ADB" shell pidof $PKG || { echo "::error::the app died when the microphone was denied"; exit 1; }
+          "$ADB" exec-out screencap -p > screen-2-mic-denied.png
+          "$ADB" shell pm grant $PKG android.permission.RECORD_AUDIO
+          "$ADB" shell am force-stop $PKG
+          "$ADB" shell am start -W -n $PKG/.MainActivity > /dev/null
+          sleep 15
+          "$ADB" exec-out screencap -p > screen-3-mic-granted.png
 
-            echo "=== 6. stopping the service the way the exit button does"
-            adb shell am startservice -n $PKG/.PttService -a com.kallemni.action.STOP || true
-            sleep 6
-            if adb shell dumpsys activity services $PKG | grep -qi "PttService"; then
-              echo "::warning::PttService is still listed after the STOP action"
-            else
-              echo "service stopped cleanly"
-            fi
-            adb shell dumpsys notification --noredact | grep -ci kallemni || true
+          echo "=== 5. press and hold the talk button, then see what the device did"
+          "$ADB" shell input swipe 540 1400 540 1400 1500
+          sleep 2
+          "$ADB" exec-out screencap -p > screen-4-after-press.png
+          "$ADB" shell dumpsys audio | grep -iE "focus|active" | head -12
+          "$ADB" shell dumpsys media_session | grep -iE "kallemni|state=" | head -5
 
-            echo "=== 7. crash check over the whole run"
-            if adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime.*$PKG"; then
-              echo "::error::the app crashed during the run"; exit 1
-            fi
-            echo "--- app log:"
-            adb logcat -d | grep -i kallemni | tail -30
+          echo "=== 6. stop the service the way the exit button does"
+          "$ADB" shell am startservice -n $PKG/.PttService -a com.kallemni.action.STOP || true
+          sleep 6
+          if "$ADB" shell dumpsys activity services $PKG | grep -qi "PttService"; then
+            echo "::warning::PttService still listed after the STOP action"
+          else
+            echo "service stopped cleanly"
+          fi
+
+          echo "=== 7. crash check across the whole run"
+          if "$ADB" logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime.*$PKG"; then
+            echo "::error::the app crashed during the run"; exit 1
+          fi
+          echo "--- app log:"
+          "$ADB" logcat -d | grep -i kallemni | tail -30
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: device-screenshots
-          path: screen-*.png
+          path: |
+            screen-*.png
+            /tmp/emulator.log
