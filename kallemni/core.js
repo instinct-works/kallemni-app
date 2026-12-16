@@ -354,8 +354,8 @@
       body[3 + nb.length + pb.length] = this.myStatus & 0xff;
     }
     encryptBytes(this.key, body).then(function (enc) {
-      /* the session can be closed while the encryption is in flight */
-      if (self.mqtt && self.mqtt.connected) self.mqtt.publish(self.topic(), enc);
+      /* the session may have closed while the body was being encrypted */
+      try { if (self.mqtt && self.mqtt.connected) self.mqtt.publish(self.topic(), enc); } catch (e) { }
     });
   };
   Session.prototype.startStream = function () {
@@ -385,8 +385,10 @@
     }
     body.set(data, dataAt);
     return encryptBytes(this.key, body).then(function (enc) {
-      if (!self.mqtt || !self.mqtt.connected) return false;   /* closed while encrypting */
-      self.mqtt.publish(self.topic(), enc);
+      try {
+        if (!self.mqtt || !self.mqtt.connected) return false;
+        self.mqtt.publish(self.topic(), enc);
+      } catch (e) { return false; }
       self.stats.sentBytes += enc.length;
       return true;
     });
