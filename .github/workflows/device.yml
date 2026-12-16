@@ -42,12 +42,17 @@ jobs:
         run: |
           mkdir -p out
           kallemni/build_apk.sh public '' "$GITHUB_WORKSPACE/out/kallemni-public.apk" 0.6 60
+      - name: Can this runner run an emulator at all
+        run: |
+          ls -l /dev/kvm || echo "::warning::no /dev/kvm; the emulator will fall back to software"
+          grep -c -E 'vmx|svm' /proc/cpuinfo || true
       - name: Emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 30
-          target: google_apis
+          target: default
           arch: x86_64
+          emulator-boot-timeout: 900
           disable-animations: true
           emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           script: |
