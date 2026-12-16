@@ -231,3 +231,71 @@ test('text is legible: contrast and tap targets', async ({ page }) => {
   });
   expect(issues, issues.join('; ')).toEqual([]);
 });
+
+/* The keyboard. A phone's on-screen keyboard leaves roughly 340-420 px of height, and that is
+   where 0.7 broke: the layout overlapped and the wordmark ran into the talk circle. The viewport
+   list above only ever tested full height, which is the gap that let it through. */
+const KEYBOARD_SIZES = [
+  ['keyboard on a small phone', 360, 340],
+  ['keyboard on a modern phone', 390, 420],
+  ['keyboard on a large phone', 412, 400],
+];
+
+function overlaps(a, b, tol = 1) {
+  return a.x < b.x + b.width - tol && b.x < a.x + a.width - tol &&
+         a.y < b.y + b.height - tol && b.y < a.y + a.height - tol;
+}
+
+for (const [name, width, height] of KEYBOARD_SIZES) {
+  test('with the keyboard up, nothing overlaps: ' + name + ' (' + width + 'x' + height + ')', async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await open(page, { seeded: true });
+    await expect(page.locator('#nameScreen')).toBeVisible({ timeout: 15000 });
+    await page.locator('#nameInput').fill('محمود');
+    await page.locator('#nameSave').click();
+    await expect(page.locator('#talk')).toBeVisible({ timeout: 15000 });
+
+    const rects = await page.evaluate(() => {
+      const pick = s => {
+        const el = document.querySelector(s);
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        if (!r.width || !r.height) return null;
+        return { s, x: r.x, y: r.y, width: r.width, height: r.height };
+      };
+      return { parts: ['.top', '.brand .wordmark', '#talk', '#plateQuick'].map(pick).filter(Boolean),
+               scrollW: document.documentElement.scrollWidth, clientW: document.documentElement.clientWidth };
+    });
+
+    expect(rects.scrollW, 'no sideways scrolling with the keyboard up').toBeLessThanOrEqual(rects.clientW + 1);
+    const wordmark = rects.parts.find(p => p.s === '.brand .wordmark');
+    const talk = rects.parts.find(p => p.s === '#talk');
+    expect(wordmark, 'the wordmark is on the screen').toBeTruthy();
+    expect(talk, 'the talk circle is on the screen').toBeTruthy();
+    expect(overlaps(wordmark, talk), 'the wordmark must never collide with the talk circle').toBe(false);
+    for (let i = 0; i < rects.parts.length; i++) {
+      for (let j = i + 1; j < rects.parts.length; j++) {
+        expect(overlaps(rects.parts[i], rects.parts[j]),
+          rects.parts[i].s + ' overlaps ' + rects.parts[j].s).toBe(false);
+      }
+    }
+
+    /* the plate field is what raises the keyboard, so it has to stay reachable when it is focused */
+    await page.locator('#plateQuick').focus();
+    await page.waitForTimeout(700);
+    const after = await page.evaluate(() => {
+      const el = document.querySelector('#plateQuick');
+      const r = el.getBoundingClientRect();
+      const t = document.querySelector('#talk').getBoundingClientRect();
+      return { pq: { x: r.x, y: r.y, width: r.width, height: r.height },
+               talk: { x: t.x, y: t.y, width: t.width, height: t.height },
+               vh: window.innerHeight };
+    });
+    expect(after.pq.y, 'the focused plate field is inside the visible height').toBeGreaterThanOrEqual(-1);
+    expect(after.pq.y + after.pq.height, 'the focused plate field is not below the keyboard line')
+      .toBeLessThanOrEqual(after.vh + 1);
+    expect(overlaps(after.pq, after.talk), 'the focused plate field does not sit on the talk circle').toBe(false);
+
+    await page.screenshot({ path: 'test-results/keyboard-' + width + 'x' + height + '.png', fullPage: false });
+  });
+}
