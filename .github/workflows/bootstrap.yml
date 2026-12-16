@@ -20,4 +20,4 @@ jobs:
           rm -f source.tar.gz .github/workflows/bootstrap.yml
           git add -A
           git commit -m "Import the Kallemni source tree"
-          git push
+          git push origin HEAD:main
