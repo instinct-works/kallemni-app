@@ -1,0 +1,23 @@
+name: bootstrap
+
+# One-off: unpacks source.tar.gz into the repo, then removes itself and the archive.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -euo pipefail
+          git config user.name "kallemni bootstrap"
+          git config user.email "bootstrap@users.noreply.github.com"
+          tar xzf source.tar.gz
+          rm -f source.tar.gz .github/workflows/bootstrap.yml
+          git add -A
+          git commit -m "Import the Kallemni source tree"
+          git push
