@@ -338,8 +338,19 @@
     if (typeof status === 'number') this.myStatus = status & 0xff;
     this._hello();
   };
+  Session.prototype._announceBack = function () {
+    /* a peer was already waiting: answer at once so their screen fills in now,
+       not at the next 15s heartbeat. Quiet for a while = worth answering. */
+    var now = Date.now();
+    var quiet = !this._peerHeardAt || (now - this._peerHeardAt) > 3000;
+    this._peerHeardAt = now;
+    if (!quiet) return;
+    if (this._helloSentAt && (now - this._helloSentAt) < 1000) return;
+    this._hello();
+  };
   Session.prototype._hello = function () {
     if (!this.mqtt || this.mqtt.connected !== true) return;
+    this._helloSentAt = Date.now();
     var self = this;
     var nb = utf8(this.myName || '');
     var meta = this.hasMeta();
@@ -408,8 +419,12 @@
     var id = topic.split('/').pop();
     if (id === this.selfId) return;
     decryptBytes(this.key, payload).then(function (plain) {
-      if (!plain || plain.length < 5) return;
+      if (!plain || !plain.length) return;
       var type = plain[0];
+      /* an announcement is [type, nameLen, name...] so 3 bytes is a valid floor;
+         an audio packet carries a 10-byte header before any audio */
+      var minLen = (type === 2 || type === 4) ? 3 : 10;
+      if (plain.length < minLen) return;
       self.lastPeer = Date.now();
       var dec = new TextDecoder();
       if (type === 2 || type === 4) {
@@ -424,6 +439,7 @@
           self.peerStatus = plain.length > hp + 1 + hplen ? (plain[hp + 1 + hplen] & 0xff) : 0;
         }
         self.onPeer(true, self.peerName || '', self.peerPlate || '', self.peerStatus || 0);
+        self._announceBack();
         return;
       }
       if (type !== 1 && type !== 3) return;
