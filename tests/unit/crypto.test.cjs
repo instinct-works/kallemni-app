@@ -4,13 +4,20 @@ const assert = require('node:assert');
 const crypto = require('node:crypto');
 const KC = require('../../kallemni/core.js');
 
-test('room codes normalise to uppercase alphanumerics, ten characters max', () => {
+test('room codes normalise to uppercase alphanumerics, whole code kept', () => {
   assert.strictEqual(KC.normalizeRoom('abc-123'), 'ABC123');
   assert.strictEqual(KC.normalizeRoom('  ab c  '), 'ABC');
-  assert.strictEqual(KC.normalizeRoom('abcdefghijklmno'), 'ABCDEFGHIJ');
+  assert.strictEqual(KC.normalizeRoom('abcdefghijklmno'), 'ABCDEFGHIJKLMNO');
   assert.strictEqual(KC.normalizeRoom(''), '');
   assert.strictEqual(KC.normalizeRoom(null), '');
   assert.strictEqual(KC.normalizeRoom('أ ب'), '');
+});
+
+test('a long room code is not truncated (web must agree with Android)', () => {
+  // Android's Crypto.normalize keeps the whole code; core.js used to cut it at 10 characters,
+  // which put the two sides on different topics and different keys for his 16-character room.
+  assert.strictEqual(KC.normalizeRoom('WTWDB9KD6WJCMW5F'), 'WTWDB9KD6WJCMW5F');
+  assert.strictEqual(KC.normalizeRoom('wt-wdb9-kd6w-jcmw-5f'), 'WTWDB9KD6WJCMW5F');
 });
 
 test('the same room derives the same key, differently written rooms derive different keys', async () => {
