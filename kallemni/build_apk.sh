@@ -30,6 +30,7 @@ VNAME=${4:-}
 VCODE=${5:-}
 
 case "$VARIANT" in
+  team) VARIANT=private ;;                 # the release workflow calls it team
   private|public) ;;
   *) echo "unknown variant '$VARIANT' (expected private or public)" >&2; exit 2 ;;
 esac
