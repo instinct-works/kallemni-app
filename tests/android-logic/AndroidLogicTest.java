@@ -52,6 +52,6 @@ public class AndroidLogicTest {
             System.out.println("JSSTR\t" + esc(e[0]) + "\t" + esc(call(svc, "jsStr", e[0])) + "\t" + esc(e[1]));
         }
 
-        System.out.println("NORMALIZE\tlong\t" + call("com.kallemni.app.Crypto", "normalize", "wt-wdb9-kd6w-jcmw-5f"));
+        System.out.println("NORMALIZE\tlong\t" + call("com.kallemni.app.Crypto", "normalize", "abcd-1234-efgh-5678"));
     }
 }
