@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover,interactive-widget=resizes-visual">
 <meta name="theme-color" content="#0B1220">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -49,8 +49,9 @@
   main{
     position:relative;z-index:1;height:100vh;height:100dvh;
     display:flex;flex-direction:column;align-items:center;gap:4px;
-    padding:calc(6px + env(safe-area-inset-top)) 14px calc(10px + env(safe-area-inset-bottom));
+    padding:calc(8px + env(safe-area-inset-top)) 14px calc(10px + env(safe-area-inset-bottom));
     overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;
+    min-height:660px;
   }
   main > *{flex:0 0 auto}
   .top{width:100%;max-width:430px;display:flex;align-items:center;justify-content:space-between;gap:8px}
@@ -70,7 +71,7 @@
   .brand{width:100%;display:flex;flex-direction:column;align-items:center;margin-top:0;gap:1px}
   .wordmark{width:min(34vw,148px);height:auto;display:block;filter:drop-shadow(0 5px 14px rgba(0,0,0,.5))}
   .tagline{margin:0;font-size:10.5px;color:var(--cream-dim);letter-spacing:.02em;opacity:.9;line-height:1.2}
-  .stage{flex:1 1 auto;min-height:0;width:100%;display:flex;flex-direction:column;
+  .stage{flex:1 1 auto;min-height:340px;width:100%;display:flex;flex-direction:column;
          align-items:center;justify-content:center;gap:3px;padding-bottom:0}
   .stage > *{flex:0 0 auto}
   #talk{
@@ -899,6 +900,10 @@
     if(!addPlate(v)){ el.style.borderColor = '#B4434F'; return; }
     el.style.borderColor = ''; el.value = '';
   }
+  $('plateQuick').addEventListener('focus', function(){
+    var el = this;
+    setTimeout(function(){ try { el.scrollIntoView({ block:'center', behavior:'smooth' }); } catch(e){ el.scrollIntoView(); } }, 280);
+  });
   $('plateQuick').addEventListener('keydown', function(e){ if(e.key === 'Enter'){ e.preventDefault(); commitQuickPlate(); this.blur(); } });
   $('plateQuick').addEventListener('blur', commitQuickPlate);
 
