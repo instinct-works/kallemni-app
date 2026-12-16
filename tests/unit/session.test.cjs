@@ -76,11 +76,13 @@ test('streaming chunks carry msgId, sequence, total and the mu-law payload', asy
   ws.open(); ws.recv(connack(0));
   await sleep(100);
   const before = ws.sent.length;
+  // pushPcm takes mu-law bytes, not float samples: the page encodes before handing audio over.
   const pcm = new Float32Array([0.5, -0.5, 0.25, 0]);
+  const wire = KC.encodeMulaw(pcm);
   const id = s.startStream();
   assert.strictEqual(id, 1);
-  await s.pushPcm(pcm);
-  await s.pushPcm(pcm);
+  await s.pushPcm(wire);
+  await s.pushPcm(wire);
   await s.endStream();
   await sleep(100);
   const pubs = ws.sent.slice(before).map(parsePublish);
@@ -97,7 +99,7 @@ test('streaming chunks carry msgId, sequence, total and the mu-law payload', asy
   assert.strictEqual((last[7] << 8) | last[8], 3, 'total = 3');
   const nameLen = last[9];
   assert.strictEqual(last.length, 10 + nameLen, 'final chunk carries no audio');
-  assert.deepStrictEqual([...KC.encodeMulaw(pcm)], [...bodies[0].subarray(10 + bodies[0][9])]);
+  assert.deepStrictEqual([...wire], [...bodies[0].subarray(10 + bodies[0][9])]);
   assert.strictEqual(s.stats.sentBytes > 0, true);
   s.close();
 });
