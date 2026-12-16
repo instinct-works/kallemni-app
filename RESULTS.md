@@ -17,12 +17,14 @@ https://github.com/instinct-works/kallemni/releases
 | The screen | No console errors, RTL and the Cairo font, no sideways scroll at 360x640 / 390x844 / 412x915 / 800x1280 / 800x360 (screenshots kept), both first-run flows, press-and-hold changes state, two browsers in one room see each other, DOMContentLoaded ~50 ms, 114 nodes, no long tasks over 200 ms, contrast and tap targets | `tests/ui/app.spec.mjs` |
 | The tree itself | No keystore, no room file, no signing password, no real room code anywhere in the tree, `DEFAULT_ROOM` empty in the source, manifest permissions and exports, every referenced asset present, only the two named brokers, the build refuses to sign without a key | `tests/static/checks.mjs` |
 | The APK | Version, signature, that the public build carries no room, that it carries no key file | `.github/workflows/ci.yml` |
+| Presence when you join | A person who joins a room where someone is already waiting sees them at once, not at the next 15-second heartbeat, and a one or two character name is announced like any other. Measured on both real brokers: about 1.0 s from joining to seeing the other side (it was 12.0 s, or never). `node tests/live/presence.cjs`, or with `--broker wss://broker.hivemq.com:8884/mqtt` against a real one | `tests/live/presence.cjs` |
+| The brokers it ships with | The app's own `core.js` against the real `broker.hivemq.com:8884` and `broker.emqx.io:8084`: both connect in under a second, presence both ways, a 4-second clip arrives complete, in order, as one message, sample-for-sample identical, and a client in another room hears nothing. Run by hand (it depends on a third-party service): `node tests/live/public-broker.cjs` | `tests/live/public-broker.cjs` |
 | The Android Java, without a device | The app's own sources compiled against `android.jar` on a plain JVM: the plate parser accepts and rejects the same inputs as `core.js`, the bridge escapes apostrophes and backslashes before handing strings to the WebView, the room normaliser keeps the whole code | `tests/android-logic/run.cjs` |
 
 ## Not proven, and not claimed
 
 - **Audio in the ears.** Nothing here records or plays real sound. The fake microphone in the browser tests produces a tone; the codec is verified numerically, not by listening. Whether it sounds right on a phone is untested.
-- **The public brokers.** Tests use a local broker. `broker.hivemq.com` and `broker.emqx.io` are not exercised, so their rate limits, outages and blocking behaviour are unknown.
+- **The public brokers under stress.** One clip and one idle window were run against both real brokers and passed. Their rate limits under sustained use, their outages, and whether a mobile network blocks them are still unknown, and the live test depends on a third-party service, so it is run by hand and not part of CI.
 - **Battery, heat, background lifetime.** No measurement of what the foreground service costs over an hour in a pocket.
 - **Two real phones at once.** Everything two-client is either two browser contexts or two Node clients.
 - **Other Android versions and skins.** The device smoke runs one emulator image (API 30, x86_64). minSdk is 24; nothing below 30 has been tried.
@@ -39,6 +41,8 @@ https://github.com/instinct-works/kallemni/releases
 
 - Fixed in 0.6: the web build truncated the room code at 10 characters while Android kept all of it, so a browser and a phone in the same room never met. Regression test: `tests/interop/run.cjs`, plus the normalisation test in `tests/unit/crypto.test.cjs`.
 - Fixed in 0.6: a session closed while a hello or chunk was still being encrypted threw on a null socket.
+- Fixed in 0.7: a person joining a room where someone was already waiting saw an empty room for up to 15 seconds, because presence was only announced on connect and on a 15-second heartbeat and nothing asked who was there. A peer's announcement now gets an answer straight back, rate-limited to once a second.
+- Fixed in 0.7: an announcement shorter than 5 bytes was thrown away on receipt, so anyone with a one or two character name and no plate was never announced at all. The minimum is now per type: 3 bytes for an announcement, 10 for an audio packet.
 - Open: `0x7f` (negative zero) is not preserved by the codec; it folds onto `0xff`. Harmless, but it means the codec is not a perfect round trip.
 - Open: the browser build asks for a name on first run even when the room is baked in. A choice, not a bug, but worth knowing.
 
