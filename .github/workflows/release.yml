@@ -56,7 +56,7 @@ jobs:
           for ver in $(echo "$VERSIONS" | tr ',' ' '); do
             code=$(python3 -c "print(int(round(float('$ver')*100)))")
             echo "== building $ver ($code)"
-            kallemni/build_apk.sh "$VARIANT" "$room" "stage/kallemni-$ver.apk" "$ver" "$code"
+            kallemni/build_apk.sh "$VARIANT" "$room" "$GITHUB_WORKSPACE/stage/kallemni-$ver.apk" "$ver" "$code"
             cp "stage/kallemni-$ver.apk" stage/kallemni.apk
             sha=$(sha256sum stage/kallemni.apk | cut -d' ' -f1)
             {
