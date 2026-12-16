@@ -15,9 +15,10 @@ test('room codes normalise to uppercase alphanumerics, whole code kept', () => {
 
 test('a long room code is not truncated (web must agree with Android)', () => {
   // Android's Crypto.normalize keeps the whole code; core.js used to cut it at 10 characters,
-  // which put the two sides on different topics and different keys for his 16-character room.
-  assert.strictEqual(KC.normalizeRoom('WTWDB9KD6WJCMW5F'), 'WTWDB9KD6WJCMW5F');
-  assert.strictEqual(KC.normalizeRoom('wt-wdb9-kd6w-jcmw-5f'), 'WTWDB9KD6WJCMW5F');
+  // which put the two sides on different topics and different keys for any long room code.
+  // A made-up 16-character code: the real one never goes in this repository.
+  assert.strictEqual(KC.normalizeRoom('ABCD1234EFGH5678'), 'ABCD1234EFGH5678');
+  assert.strictEqual(KC.normalizeRoom('abcd-1234-efgh-5678'), 'ABCD1234EFGH5678');
 });
 
 test('the same room derives the same key, differently written rooms derive different keys', async () => {
