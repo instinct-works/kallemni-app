@@ -99,7 +99,7 @@ jobs:
           VCODE: ${{ github.event.inputs.code || '50' }}
         run: |
           mkdir -p out
-          kallemni/build_apk.sh public '' out/kallemni-public.apk "$VERSION" "$VCODE"
+          kallemni/build_apk.sh public '' "$GITHUB_WORKSPACE/out/kallemni-public.apk" "$VERSION" "$VCODE"
       - name: Build the team APK (room from secrets)
         env:
           KEYSTORE: ${{ runner.temp }}/signing.jks
@@ -113,7 +113,7 @@ jobs:
             echo "::error::ROOM_CODE is not set. Refusing to build a team APK with no room."
             exit 1
           fi
-          kallemni/build_apk.sh private "$ROOM_CODE" out/kallemni-team.apk "$VERSION" "$VCODE"
+          kallemni/build_apk.sh private "$ROOM_CODE" "$GITHUB_WORKSPACE/out/kallemni-team.apk" "$VERSION" "$VCODE"
       - name: Check what came out
         run: |
           BT="$ANDROID_HOME/build-tools/34.0.0"
