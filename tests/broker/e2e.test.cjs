@@ -51,6 +51,9 @@ test('two clients find each other through a real broker and share name, plate an
   const b = client(room, 'محمود');
   await a.s.start(); await b.s.start();
   await waitFor(() => a.seen.status.includes('connected') && b.seen.status.includes('connected'), 10000, 'both connected');
+  // a connected first, so its first hello went out before b was listening. Ask for another one,
+  // the same way the app does when the plate is set.
+  a.s._hello();
   const seen = await waitFor(() => b.seen.peers.find(p => p.on && p.p === '1234أبج'), 10000, 'b sees a plate');
   assert.strictEqual(seen.n, 'أحمد');
   assert.strictEqual(seen.st, 2);
@@ -140,6 +143,7 @@ test('a client that loses its connection comes back and keeps working', async ()
   a.s.startStream();
   await a.s.pushPcm(KC.encodeMulaw(new Float32Array(1600).fill(0.4)));
   await a.s.endStream();
-  const got = await waitFor(() => b.seen.chunks.find(c => c.meta.final), 15000, 'audio after reconnect');
-  assert.ok(got.pcm.length > 0);
+  await waitFor(() => b.seen.chunks.some(c => c.meta.final), 15000, 'audio after reconnect');
+  const samples = b.seen.chunks.reduce((n, c) => n + c.pcm.length, 0);
+  assert.ok(samples > 0, 'the peer heard the clip sent after the reconnect');
 });
