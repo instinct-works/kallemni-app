@@ -1,0 +1,76 @@
+name: Device smoke
+
+# The only job here that touches a real Android runtime: the WebView, the foreground service,
+# the notification, the mic permission path. Kept out of CI so a flaky emulator can never make
+# a good build look broken; run it by hand or nightly.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 3 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Android SDK packages
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SDKM" ] || SDKM="$(command -v sdkmanager || true)"
+          if [ -z "$SDKM" ]; then echo "::error::no sdkmanager on this runner"; exit 1; fi
+          yes | "$SDKM" --licenses > /dev/null 2>&1 || true
+          "$SDKM" "platforms;android-34" "build-tools;34.0.0" > /dev/null
+      - name: Signing key from secrets
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then echo "::error::KEYSTORE_B64 is not set"; exit 1; fi
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/signing.jks"
+      - name: Build the public APK
+        env:
+          KEYSTORE: ${{ runner.temp }}/signing.jks
+          KS_PASS: ${{ secrets.KS_PASS }}
+          KEY_PASS: ${{ secrets.KEY_PASS }}
+        run: |
+          mkdir -p out
+          kallemni/build_apk.sh public '' "$GITHUB_WORKSPACE/out/kallemni-public.apk" 0.6 60
+      - name: Emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: |
+            set -e
+            adb install -r out/kallemni-public.apk
+            adb shell pm list packages | grep com.kallemni.app
+            adb shell am start -W -n com.kallemni.app/.MainActivity
+            sleep 25
+            adb shell dumpsys activity activities | grep -i kallemni | head -5
+            echo "--- webview process:"
+            adb shell ps -A | grep -i kallemni | head -5
+            echo "--- crash check:"
+            if adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime.*com.kallemni"; then
+              echo "::error::the app crashed on launch"; exit 1
+            fi
+            adb exec-out screencap -p > screen-1-launch.png
+            adb shell input tap 540 1400
+            sleep 3
+            adb exec-out screencap -p > screen-2-after-tap.png
+            echo "--- app log:"
+            adb logcat -d | grep -i kallemni | tail -20
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: device-screenshots
+          path: screen-*.png
