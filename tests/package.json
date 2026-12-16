@@ -6,10 +6,14 @@
     "unit": "node --test unit/",
     "broker": "node --test broker/",
     "interop": "node interop/run.cjs",
-    "static": "node static/checks.mjs"
+    "static": "node static/checks.mjs",
+    "ui": "playwright test"
   },
   "dependencies": {
     "aedes": "^0.51.3",
     "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.49.0"
   }
 }
