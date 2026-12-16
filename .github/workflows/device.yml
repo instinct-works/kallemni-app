@@ -52,23 +52,60 @@ jobs:
           emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           script: |
             set -e
+            PKG=com.kallemni.app
             adb install -r out/kallemni-public.apk
-            adb shell pm list packages | grep com.kallemni.app
-            adb shell am start -W -n com.kallemni.app/.MainActivity
-            sleep 25
-            adb shell dumpsys activity activities | grep -i kallemni | head -5
-            echo "--- webview process:"
-            adb shell ps -A | grep -i kallemni | head -5
-            echo "--- crash check:"
-            if adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime.*com.kallemni"; then
-              echo "::error::the app crashed on launch"; exit 1
-            fi
+            adb shell pm list packages | grep $PKG
+
+            echo "=== 1. cold start, and does it stay up"
+            adb shell am start -W -n $PKG/.MainActivity
+            sleep 20
+            adb shell pidof $PKG || { echo "::error::the app process is not running after launch"; exit 1; }
             adb exec-out screencap -p > screen-1-launch.png
-            adb shell input tap 540 1400
-            sleep 3
-            adb exec-out screencap -p > screen-2-after-tap.png
+
+            echo "=== 2. the relay service is alive and foreground"
+            adb shell dumpsys activity services $PKG | grep -iE "PttService|isForeground" | head -10
+            adb shell dumpsys activity services $PKG | grep -qi "PttService" || { echo "::error::PttService is not running"; exit 1; }
+
+            echo "=== 3. the notification exists"
+            adb shell dumpsys notification --noredact | grep -iE "kallemni|كلمني" | head -10
+            adb shell dumpsys notification --noredact | grep -qi "kallemni" || echo "::warning::no kallemni notification found in dumpsys"
+
+            echo "=== 4. microphone permission: denied first, then granted"
+            adb shell pm revoke $PKG android.permission.RECORD_AUDIO || true
+            adb shell am force-stop $PKG
+            adb shell am start -W -n $PKG/.MainActivity > /dev/null
+            sleep 12
+            adb shell pidof $PKG || { echo "::error::the app died when the mic permission was denied"; exit 1; }
+            adb exec-out screencap -p > screen-2-mic-denied.png
+            adb shell pm grant $PKG android.permission.RECORD_AUDIO
+            adb shell am force-stop $PKG
+            adb shell am start -W -n $PKG/.MainActivity > /dev/null
+            sleep 15
+            adb exec-out screencap -p > screen-3-mic-granted.png
+
+            echo "=== 5. audio: tap and hold the talk button, then look at what the device did"
+            adb shell input swipe 540 1400 540 1400 1500
+            sleep 2
+            adb exec-out screencap -p > screen-4-after-press.png
+            adb shell dumpsys audio | grep -iE "focus|active" | head -12
+            adb shell dumpsys media_session | grep -iE "kallemni|state=" | head -5
+
+            echo "=== 6. stopping the service the way the exit button does"
+            adb shell am startservice -n $PKG/.PttService -a com.kallemni.action.STOP || true
+            sleep 6
+            if adb shell dumpsys activity services $PKG | grep -qi "PttService"; then
+              echo "::warning::PttService is still listed after the STOP action"
+            else
+              echo "service stopped cleanly"
+            fi
+            adb shell dumpsys notification --noredact | grep -ci kallemni || true
+
+            echo "=== 7. crash check over the whole run"
+            if adb logcat -d | grep -E "FATAL EXCEPTION|AndroidRuntime.*$PKG"; then
+              echo "::error::the app crashed during the run"; exit 1
+            fi
             echo "--- app log:"
-            adb logcat -d | grep -i kallemni | tail -20
+            adb logcat -d | grep -i kallemni | tail -30
       - uses: actions/upload-artifact@v4
         if: always()
         with:
