@@ -1,0 +1,134 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: versionName for the APKs
+        default: '0.5'
+      code:
+        description: versionCode for the APKs
+        default: '50'
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    name: unit (codec, crypto, MQTT framing, session)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/unit/
+
+  static:
+    name: static guards (no secrets, manifest, assets)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node tests/static/checks.mjs
+        env:
+          ROOM_CODE: ${{ secrets.ROOM_CODE }}
+
+  interop:
+    name: Java and JS agree
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: node --test tests/interop/run.cjs
+
+  broker:
+    name: two clients on a real broker
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund --prefix tests
+      - run: node --test tests/broker/
+
+  apk:
+    name: signed APK
+    needs: [unit, static, interop, broker]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Android SDK packages
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager "platforms;android-34" "build-tools;34.0.0" > /dev/null
+      - name: Signing key from secrets
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::error::KEYSTORE_B64 is not set. No APK without a real signing key."
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/signing.jks"
+      - name: Build the public APK (nothing secret inside)
+        env:
+          KEYSTORE: ${{ runner.temp }}/signing.jks
+          KS_PASS: ${{ secrets.KS_PASS }}
+          KEY_PASS: ${{ secrets.KEY_PASS }}
+          VERSION: ${{ github.event.inputs.version || '0.5' }}
+          VCODE: ${{ github.event.inputs.code || '50' }}
+        run: |
+          mkdir -p out
+          kallemni/build_apk.sh public '' out/kallemni-public.apk "$VERSION" "$VCODE"
+      - name: Build the team APK (room from secrets)
+        env:
+          KEYSTORE: ${{ runner.temp }}/signing.jks
+          KS_PASS: ${{ secrets.KS_PASS }}
+          KEY_PASS: ${{ secrets.KEY_PASS }}
+          ROOM_CODE: ${{ secrets.ROOM_CODE }}
+          VERSION: ${{ github.event.inputs.version || '0.5' }}
+          VCODE: ${{ github.event.inputs.code || '50' }}
+        run: |
+          if [ -z "$ROOM_CODE" ]; then
+            echo "::error::ROOM_CODE is not set. Refusing to build a team APK with no room."
+            exit 1
+          fi
+          kallemni/build_apk.sh private "$ROOM_CODE" out/kallemni-team.apk "$VERSION" "$VCODE"
+      - name: Check what came out
+        run: |
+          BT="$ANDROID_HOME/build-tools/34.0.0"
+          for apk in out/*.apk; do
+            echo "== $apk"
+            "$BT/aapt2" dump badging "$apk" | head -1
+            "$BT/apksigner" verify --print-certs "$apk" | head -2
+            sha256sum "$apk"
+          done
+          if unzip -p out/kallemni-public.apk assets/index.html | grep -qE "DEFAULT_ROOM = '[A-Z0-9]"; then
+            echo "::error::the public APK has a room baked in"
+            exit 1
+          fi
+          if unzip -l out/kallemni-public.apk | grep -qiE '\.jks|ROOM'; then
+            echo "::error::the APK carries a key file"
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kallemni-apk
+          path: out/*.apk
