@@ -64,9 +64,28 @@ jobs:
       - run: npm install --no-audit --no-fund --prefix tests
       - run: node --test tests/broker/*.test.cjs
 
+  ui:
+    name: UI, layout and performance in a real browser
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund --prefix tests
+      - working-directory: tests
+        run: npx playwright install --with-deps chromium
+      - working-directory: tests
+        run: npx playwright test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-screenshots
+          path: tests/test-results/
+
   apk:
     name: signed APK
-    needs: [unit, static, interop, broker]
+    needs: [unit, static, interop, broker, ui]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
