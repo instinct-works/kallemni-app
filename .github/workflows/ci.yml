@@ -25,7 +25,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test tests/unit/
+      - run: node --test tests/unit/*.test.cjs
 
   static:
     name: static guards (no secrets, manifest, assets)
@@ -62,7 +62,7 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-audit --no-fund --prefix tests
-      - run: node --test tests/broker/
+      - run: node --test tests/broker/*.test.cjs
 
   apk:
     name: signed APK
