@@ -65,7 +65,7 @@
 
   /* ---------- room crypto ---------- */
   function normalizeRoom(code) {
-    return String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
+    return String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   }
   function deriveKey(code) {
     var subtle = global.crypto.subtle;
