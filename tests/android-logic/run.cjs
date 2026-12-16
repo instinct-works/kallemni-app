@@ -50,6 +50,7 @@ test('the bridge escapes what it must before handing strings to the WebView', ()
 });
 
 test('the Android room normaliser keeps the whole code', () => {
+  // a made-up 16-character code: the real one never goes in this repository
   const row = lines.find(r => r[0] === 'NORMALIZE');
-  assert.strictEqual(row[2], 'WTWDB9KD6WJCMW5F');
+  assert.strictEqual(row[2], 'ABCD1234EFGH5678');
 });
