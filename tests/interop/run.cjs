@@ -58,18 +58,14 @@ test('Java produces a well-formed AES-GCM packet (iv + ciphertext + tag)', async
   assert.strictEqual(raw.length, 12 + ('from-java-' + ROOM).length + 16, 'iv(12) + body + tag(16)');
 });
 
-/* KNOWN DEFECT, recorded rather than hidden.
-   core.js derives its room key with WebCrypto deriveKey(); the Android side uses PBKDF2-HMAC-SHA256
-   directly. Measured here: the two do not agree, so a browser client and a phone in the same room
-   cannot read each other. Two phones work, two browsers work. Marked todo so CI stays honest and
-   green; remove the todo once core.js derives the key the same way Android does. */
-test('KNOWN DEFECT: a browser packet does not open on the Java side', async () => {
-  // Measured, not desired. core.js derives its room key with WebCrypto deriveKey(); the Android
-  // side runs PBKDF2-HMAC-SHA256 itself. The two keys differ, so a browser client and a phone in
-  // the same room cannot read each other. Two phones are fine, two browsers are fine.
-  // When core.js is fixed, this test fails and should be replaced with a real round-trip.
+test('a browser packet opens on the Java side, and a Java packet opens in the browser', async () => {
+  // Regression guard for the room-code truncation: core.js used to cut the code at 10
+  // characters while Android kept all of it, so the two sides derived different keys and
+  // never met. With the code kept whole, packets open on both sides.
   const jsCt = await KC.encryptBytes(await KC.deriveKey(ROOM), new TextEncoder().encode('hello-from-js'));
   const r = await runJava(jsCt, MULAW_CODES);
-  assert.strictEqual(r.plaintext, 'null', 'the two key derivations now agree - update this test');
-  console.log('# known defect still present: JS deriveKey and Java PBKDF2 disagree on the room key');
+  assert.strictEqual(r.plaintext, 'hello-from-js', 'Java could not open the browser packet');
+  const back = await KC.decryptBytes(await KC.deriveKey(ROOM), new Uint8Array(Buffer.from(r.enc, 'base64')));
+  assert.ok(back, 'the browser could not open the Java packet');
+  assert.strictEqual(new TextDecoder().decode(back), 'from-java-' + ROOM);
 });
