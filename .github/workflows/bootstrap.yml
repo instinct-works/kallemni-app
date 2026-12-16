@@ -1,6 +1,7 @@
 name: bootstrap
 
-# One-off: unpacks source.tar.gz into the repo, then removes itself and the archive.
+# One-off: unpacks source.tar.gz into the repo. Workflow files are added separately,
+# because GITHUB_TOKEN is not allowed to create or update anything under .github/workflows.
 on:
   workflow_dispatch:
 
@@ -17,7 +18,7 @@ jobs:
           git config user.name "kallemni bootstrap"
           git config user.email "bootstrap@users.noreply.github.com"
           tar xzf source.tar.gz
-          rm -f source.tar.gz .github/workflows/bootstrap.yml
+          rm -f source.tar.gz
           git add -A
           git commit -m "Import the Kallemni source tree"
           git push origin HEAD:main
