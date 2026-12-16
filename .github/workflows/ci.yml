@@ -76,8 +76,11 @@ jobs:
           java-version: '17'
       - name: Android SDK packages
         run: |
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          sdkmanager "platforms;android-34" "build-tools;34.0.0" > /dev/null
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SDKM" ] || SDKM="$(command -v sdkmanager || true)"
+          if [ -z "$SDKM" ]; then echo "::error::no sdkmanager on this runner"; exit 1; fi
+          yes | "$SDKM" --licenses > /dev/null 2>&1 || true
+          "$SDKM" "platforms;android-34" "build-tools;34.0.0" > /dev/null
       - name: Signing key from secrets
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
