@@ -17,7 +17,7 @@ https://github.com/instinct-works/kallemni/releases
 | The screen | No console errors, RTL and the Cairo font, no sideways scroll at 360x640 / 390x844 / 412x915 / 800x1280 / 800x360 (screenshots kept), both first-run flows, press-and-hold changes state, two browsers in one room see each other, DOMContentLoaded ~50 ms, 114 nodes, no long tasks over 200 ms, contrast and tap targets | `tests/ui/app.spec.mjs` |
 | The tree itself | No keystore, no room file, no signing password, no real room code anywhere in the tree, `DEFAULT_ROOM` empty in the source, manifest permissions and exports, every referenced asset present, only the two named brokers, the build refuses to sign without a key | `tests/static/checks.mjs` |
 | The APK | Version, signature, that the public build carries no room, that it carries no key file | `.github/workflows/ci.yml` |
-| A real Android runtime | Install, launch, no crash in logcat, WebView process alive, screenshot | `.github/workflows/device.yml` |
+| The Android Java, without a device | The app's own sources compiled against `android.jar` on a plain JVM: the plate parser accepts and rejects the same inputs as `core.js`, the bridge escapes apostrophes and backslashes before handing strings to the WebView, the room normaliser keeps the whole code | `tests/android-logic/run.cjs` |
 
 ## Not proven, and not claimed
 
@@ -28,6 +28,12 @@ https://github.com/instinct-works/kallemni/releases
 - **Other Android versions and skins.** The device smoke runs one emulator image (API 30, x86_64). minSdk is 24; nothing below 30 has been tried.
 - **The Arabic on a real device.** Font fallback, shaping and the plate rendering are checked in Chromium, not in the Android WebView.
 - **Long-term drift.** Six builds were not run for hours each.
+- **A real Android runtime.** `device.yml` is written and does the work — install, launch, foreground
+  service, notification, microphone denied then granted, talk press, audio focus dump, service stop,
+  logcat crash scan, screenshots — but it has not passed yet: the emulator does not finish booting
+  on a two-core hosted runner (three attempts: 11 min and 16 min through the emulator action, 5 min
+  booted directly with KVM present). Until it runs on a device that boots, nothing in this repository
+  proves the app on Android itself.
 
 ## Known defects
 
