@@ -1,0 +1,88 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      versions:
+        description: versionNames to build and publish, comma separated
+        default: '0.5,0.6,0.7,0.8,0.9,1.0'
+      variant:
+        description: public (code typed) or team (room from secrets)
+        default: 'team'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Android SDK packages
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager "platforms;android-34" "build-tools;34.0.0" > /dev/null
+      - name: Signing key from secrets
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::error::KEYSTORE_B64 is not set. No APK without a real signing key."
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/signing.jks"
+      - name: Build and publish each version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          KEYSTORE: ${{ runner.temp }}/signing.jks
+          KS_PASS: ${{ secrets.KS_PASS }}
+          KEY_PASS: ${{ secrets.KEY_PASS }}
+          ROOM_CODE: ${{ secrets.ROOM_CODE }}
+          VARIANT: ${{ github.event.inputs.variant }}
+          VERSIONS: ${{ github.event.inputs.versions }}
+        run: |
+          set -euo pipefail
+          if [ "$VARIANT" = "team" ] && [ -z "$ROOM_CODE" ]; then
+            echo "::error::ROOM_CODE is not set; refusing to build a team APK with no room."
+            exit 1
+          fi
+          room=""
+          [ "$VARIANT" = "team" ] && room="$ROOM_CODE"
+          mkdir -p stage
+          for ver in $(echo "$VERSIONS" | tr ',' ' '); do
+            code=$(python3 -c "print(int(round(float('$ver')*100)))")
+            echo "== building $ver ($code)"
+            kallemni/build_apk.sh "$VARIANT" "$room" "stage/kallemni-$ver.apk" "$ver" "$code"
+            cp "stage/kallemni-$ver.apk" stage/kallemni.apk
+            sha=$(sha256sum stage/kallemni.apk | cut -d' ' -f1)
+            {
+              echo "Test build $ver of كلمني (Kallemni), a push-to-talk app for two phones."
+              echo
+              echo "Install on Android 7.0 (API 24) or newer."
+              if [ "$VARIANT" = "team" ]; then
+                echo "Open it and you are already in the team room — there is no code to type."
+              else
+                echo "Open it, type the room code you share with the other phone, and you are talking."
+              fi
+              echo
+              echo "This is a test build, not a finished release. The asset name is always kallemni.apk,"
+              echo "so /releases/latest/download/kallemni.apk always points at the newest one."
+              echo
+              echo "- package com.kallemni.app, versionName $ver, versionCode $code"
+              echo "- signed, installable over the air"
+              echo "- sha256 $sha"
+            } > "stage/notes-$ver.md"
+            gh release create "v$ver" "stage/kallemni.apk" \
+              --title "كلمني $ver — test build" \
+              --notes-file "stage/notes-$ver.md" \
+              --target "$GITHUB_SHA"
+            rm -f stage/kallemni.apk
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apks
+          path: stage/kallemni-*.apk
