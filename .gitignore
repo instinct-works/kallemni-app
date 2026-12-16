@@ -1,0 +1,10 @@
+# build output
+kallemni/build/
+*.apk
+# local secrets: never in the tree
+*.jks
+*.keystore
+secrets/
+ROOM.txt
+PRIVATE_ROOM.txt
+node_modules/

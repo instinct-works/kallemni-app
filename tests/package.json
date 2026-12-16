@@ -1,0 +1,15 @@
+{
+  "name": "kallemni-tests",
+  "private": true,
+  "description": "test harnesses for the Kallemni app",
+  "scripts": {
+    "unit": "node --test unit/",
+    "broker": "node --test broker/",
+    "interop": "node interop/run.cjs",
+    "static": "node static/checks.mjs"
+  },
+  "dependencies": {
+    "aedes": "^0.51.3",
+    "ws": "^8.18.0"
+  }
+}
